@@ -2,6 +2,15 @@
   "name": "lecture-attendance",
   "private": true,
   "type": "module",
+  "scripts": {
+    "start": "npm --prefix server start",
+    "seed": "npm --prefix server run seed",
+    "test": "npm --prefix server test",
+    "face": "uvicorn app.main:app --app-dir face-service --host 127.0.0.1 --port 8000",
+    "docker:up": "docker compose up --build -d",
+    "docker:seed": "docker compose --profile seed run --rm seed",
+    "docker:down": "docker compose down"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",

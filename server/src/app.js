@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import mongoose from 'mongoose';
 import { config } from './config.js';
+import { ensureDb } from './db.js';
 import { errorHandler } from './middleware/error.js';
 import { faceHealth } from './services/faceClient.js';
 import { authRouter } from './routes/auth.js';
@@ -28,6 +29,11 @@ app.get('/api/meta', (req, res) => {
 });
 
 app.get('/api/health', wrap(async (req, res) => {
+  try {
+    await ensureDb();
+  } catch {
+    // Health still reports mongo:false when the database is down.
+  }
   const face = await faceHealth();
   res.json({ ok: true, mongo: mongoose.connection.readyState === 1, face });
 }));

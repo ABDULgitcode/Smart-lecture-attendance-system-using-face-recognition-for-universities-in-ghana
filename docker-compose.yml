@@ -6,6 +6,11 @@ services:
       - "27017:27017"
     volumes:
       - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
   face:
     build: ./face-service
@@ -14,6 +19,11 @@ services:
       FACE_INTERNAL_KEY: ${FACE_INTERNAL_KEY:-dev-face-key-change-me}
     ports:
       - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
   api:
     build:
@@ -38,8 +48,25 @@ services:
     ports:
       - "4000:4000"
     depends_on:
-      - mongo
-      - face
+      mongo:
+        condition: service_healthy
+      face:
+        condition: service_started
+
+  seed:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    profiles: ["seed"]
+    environment:
+      MONGO_URI: mongodb://mongo:27017/lecture_attendance
+      EMBEDDING_KEY: ${EMBEDDING_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-access-secret-change-me}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-refresh-secret-change-me}
+    command: ["npm", "run", "seed"]
+    depends_on:
+      mongo:
+        condition: service_healthy
 
 volumes:
   mongo-data:
