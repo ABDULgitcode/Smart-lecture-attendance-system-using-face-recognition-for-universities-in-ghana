@@ -1,4 +1,5 @@
 import multer from 'multer';
+import { HttpError } from '../utils/http.js';
 
 export function errorHandler(err, req, res, next) {
   if (res.headersSent) return next(err);
@@ -20,7 +21,11 @@ export function errorHandler(err, req, res, next) {
   }
   const status = err.status || 500;
   if (status >= 500) console.error(err);
-  const body = { error: status >= 500 ? 'Something went wrong' : err.message };
+  // HttpError (including 503) keeps its actionable message; only unexpected 500s are masked.
+  const message = err instanceof HttpError || status < 500
+    ? err.message
+    : 'Something went wrong';
+  const body = { error: message || 'Something went wrong' };
   if (err.extra) Object.assign(body, err.extra);
   return res.status(status).json(body);
 }

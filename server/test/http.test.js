@@ -42,3 +42,14 @@ test('rejects a forged access token', async () => {
   const response = await fetch(`${base}/api/auth/me`, { headers: { Authorization: 'Bearer not-a-token' } });
   assert.equal(response.status, 401);
 });
+
+test('health reports mongo config when database is down', async () => {
+  const response = await fetch(`${base}/api/health`);
+  const body = await response.json();
+  assert.equal(typeof body.mongo, 'boolean');
+  assert.equal(typeof body.config?.mongoUriConfigured, 'boolean');
+  if (!body.mongo) {
+    assert.equal(response.status, 503);
+    assert.match(body.error || '', /MONGO_URI|MongoDB/i);
+  }
+});

@@ -78,13 +78,22 @@ async function api(path, options = {}) {
     headers.set('Content-Type', 'application/json');
     body = JSON.stringify(options.json);
   }
-  let response = await fetch(path, { method: options.method || 'GET', headers, body });
+  let response;
+  try {
+    response = await fetch(path, { method: options.method || 'GET', headers, body });
+  } catch {
+    throw new Error('Cannot reach the attendance API. Check your network or the Vercel deployment.');
+  }
   if (response.status === 401 && !options.retried && sessionStorage.getItem('refresh') && !path.startsWith('/api/auth/login')) {
     const ok = await refreshTokens();
     if (ok) return api(path, { ...options, retried: true });
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Request failed');
+  if (!response.ok) {
+    throw new Error(data.error || (response.status === 503
+      ? 'Service unavailable. Open /api/health for setup details.'
+      : 'Request failed'));
+  }
   return data;
 }
 
@@ -1162,6 +1171,22 @@ async function deleteFace() {
   }
 }
 
+async function checkReadiness() {
+  try {
+    const response = await fetch('/api/health');
+    const health = await response.json().catch(() => ({}));
+    if (!health.mongo) {
+      showError(health.error || 'Database is not connected. Set MONGO_URI on Vercel and seed pilot accounts.');
+      return;
+    }
+    if (health.face && health.face.ok === false) {
+      showNotice('Sign-in works without the face service. Camera recognition needs FACE_SERVICE_URL pointing at a hosted face API.');
+    }
+  } catch {
+    // Signed-out UI still renders if health cannot be loaded.
+  }
+}
+
 async function boot() {
   try {
     state.meta = await api('/api/meta');
@@ -1180,6 +1205,7 @@ async function boot() {
     }
   }
   render();
+  await checkReadiness();
 }
 
 boot();

@@ -1,10 +1,11 @@
 import crypto from 'crypto';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { config } from '../config.js';
+import { config, mongoSetupHint } from '../config.js';
 import { ensureDb } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { User } from '../models.js';
+import { seedPilotData } from '../services/pilotSeed.js';
 import { createUser, readProfile } from '../services/users.js';
 import { issueSession, revokeSession, rotateSession } from '../services/tokens.js';
 import { audit } from '../utils/audit.js';
@@ -14,12 +15,17 @@ import { assertPassword, hashPassword, verifyPassword } from '../utils/password.
 
 export const authRouter = Router();
 
+function databaseUnavailableError() {
+  return new HttpError(503, `Database is unavailable. ${mongoSetupHint()}`);
+}
+
 authRouter.use(wrap(async (req, res, next) => {
-  if (req.path === '/login' || req.path === '/refresh' || req.path === '/register' || req.path === '/forgot' || req.path === '/reset') {
+  const needsDb = ['/login', '/refresh', '/register', '/forgot', '/reset', '/bootstrap-pilot'].includes(req.path);
+  if (needsDb) {
     try {
       await ensureDb();
     } catch {
-      throw new HttpError(503, 'Database is unavailable');
+      throw databaseUnavailableError();
     }
   }
   next();
@@ -31,6 +37,8 @@ const authLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many attempts. Wait a few minutes and try again.' },
+  // Vercel / serverless: avoid express-rate-limit ValidationError noise on proxies.
+  validate: { xForwardedForHeader: false },
 });
 
 authRouter.post('/login', authLimiter, wrap(async (req, res) => {
@@ -48,10 +56,43 @@ authRouter.post('/login', authLimiter, wrap(async (req, res) => {
       };
   const user = await User.findOne(query);
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
+    const anyUser = await User.exists({});
+    if (!anyUser) {
+      throw new HttpError(
+        401,
+        'No accounts in this database yet. Seed the UG pilot (npm run seed against Atlas, or POST /api/auth/bootstrap-pilot with BOOTSTRAP_KEY), then sign in with lecturer@ug.edu.gh.',
+      );
+    }
     throw new HttpError(401, 'Email or password is incorrect');
   }
   if (!user.isActive) throw new HttpError(403, 'Account is not active');
   res.json(await issueSession(user));
+}));
+
+/** Seed UG pilot accounts into an empty MongoDB (Atlas). Requires BOOTSTRAP_KEY. */
+authRouter.post('/bootstrap-pilot', authLimiter, wrap(async (req, res) => {
+  if (!config.bootstrapKey) {
+    throw new HttpError(
+      503,
+      'Pilot bootstrap is not enabled. Set BOOTSTRAP_KEY in the Vercel project env (then redeploy), or run npm run seed against MONGO_URI locally.',
+    );
+  }
+  if (!safeEqual(String(req.body.bootstrapKey || ''), config.bootstrapKey)) {
+    throw new HttpError(403, 'The bootstrap key is not valid');
+  }
+  const result = await seedPilotData();
+  res.status(result.seeded ? 201 : 200).json({
+    message: result.seeded
+      ? 'University of Ghana pilot accounts were created. Sign in with lecturer@ug.edu.gh / Lecturer12345.'
+      : 'Pilot data was already present. Sign in with lecturer@ug.edu.gh / Lecturer12345.',
+    seeded: result.seeded,
+    accounts: {
+      admin: result.accounts.admin.email,
+      hod: result.accounts.hod.email,
+      lecturer: result.accounts.lecturer.email,
+      students: result.accounts.students.emails,
+    },
+  });
 }));
 
 authRouter.post('/refresh', wrap(async (req, res) => {

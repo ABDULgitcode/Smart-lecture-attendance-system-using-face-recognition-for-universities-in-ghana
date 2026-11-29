@@ -71,7 +71,7 @@ Copy `.env.example` to `.env`. Compose reads the same names.
 | Variable | Purpose |
 | --- | --- |
 | `PORT` | API port (default `4000`) |
-| `MONGO_URI` | MongoDB connection string |
+| `MONGO_URI` | MongoDB connection string (`MONGODB_URI` accepted as alias) |
 | `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Sign access (15m) and refresh (7d) tokens |
 | `EMBEDDING_KEY` | 64 hex chars (32 bytes) for AES-256-GCM face-template encryption |
 | `FACE_SERVICE_URL` | Base URL of the face service |
@@ -82,6 +82,7 @@ Copy `.env.example` to `.env`. Compose reads the same names.
 | `EXPOSE_OTP` | When `true`, password-reset codes are returned in API responses (pilot only) |
 | `STUDENT_SIGNUP_KEY` | Required for `/api/auth/register` |
 | `INACTIVITY_MINUTES` | Force re-login after idle time |
+| `BOOTSTRAP_KEY` | Optional; enables `POST /api/auth/bootstrap-pilot` to seed an empty Atlas DB |
 
 Generate a production embedding key:
 
@@ -123,13 +124,73 @@ cd server && npm test
 
 Unit coverage includes attendance timing/matching, rotating codes, embedding crypto, and static/API smoke HTTP checks (no Mongo required for those).
 
-## Vercel notes
+## Vercel deploy (login + API)
 
-`vercel.json` rewrites non-static paths to `api/index.js`. For a working deploy you still need:
+`vercel.json` rewrites non-static paths to `api/index.js`. The UI can load without env vars, but **sign-in requires MongoDB Atlas**. Face recognition also needs a separate hosted face service.
 
-1. MongoDB Atlas (set `MONGO_URI`)
-2. A hosted face service URL + matching `FACE_INTERNAL_KEY`
-3. Strong JWT and `EMBEDDING_KEY` values
+### 1. Create MongoDB Atlas
+
+1. Create a free/shared cluster and a database user.
+2. Network Access: allow `0.0.0.0/0` for the pilot (or Vercel egress IPs if you restrict later).
+3. Copy the connection string, e.g. `mongodb+srv://USER:PASSWORD@cluster.../lecture_attendance?retryWrites=true&w=majority`.
+
+### 2. Set Vercel project environment variables
+
+Project → **Settings → Environment Variables** (Production + Preview). Redeploy after saving.
+
+| Variable | Required for login? | Notes |
+| --- | --- | --- |
+| `MONGO_URI` | **Yes** | Atlas URI. `MONGODB_URI` also works as an alias. |
+| `JWT_ACCESS_SECRET` | Strongly recommended | Long random string (defaults exist but are insecure). |
+| `JWT_REFRESH_SECRET` | Strongly recommended | Different long random string. |
+| `EMBEDDING_KEY` | Yes before face enroll | 64 hex chars: `openssl rand -hex 32` |
+| `BOOTSTRAP_KEY` | For one-click pilot seed | Long random string; enables `POST /api/auth/bootstrap-pilot` |
+| `FACE_SERVICE_URL` | For camera recognition only | Public HTTPS URL of the Python face service (not localhost) |
+| `FACE_INTERNAL_KEY` | With face service | Must match the face service env |
+| `UNIVERSITY_NAME` | Optional | Default `University of Ghana` |
+| `STUDENT_SIGNUP_KEY` | Optional | Default `legon-pilot` |
+| `EXPOSE_OTP` | Optional | Keep `true` only for pilot password resets |
+
+Generate secrets (do not commit the values):
+
+```bash
+openssl rand -hex 32   # EMBEDDING_KEY
+openssl rand -base64 48  # JWT / BOOTSTRAP_KEY candidates
+```
+
+### 3. Seed pilot accounts
+
+Atlas starts empty. Seed once after `MONGO_URI` is set:
+
+**Option A — from your laptop**
+
+```bash
+export MONGO_URI='mongodb+srv://…'
+cd server && npm ci && npm run seed
+```
+
+**Option B — bootstrap API** (after setting `BOOTSTRAP_KEY` on Vercel and redeploying)
+
+```bash
+curl -s -X POST https://YOUR-APP.vercel.app/api/auth/bootstrap-pilot \
+  -H 'Content-Type: application/json' \
+  -d '{"bootstrapKey":"YOUR_BOOTSTRAP_KEY"}'
+```
+
+Then sign in with `lecturer@ug.edu.gh` / `Lecturer12345` (see seeded accounts above).
+
+### 4. Verify
+
+```bash
+curl -s https://YOUR-APP.vercel.app/api/health
+# expect: "mongo": true, and no "error" field
+
+curl -s -X POST https://YOUR-APP.vercel.app/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"identifier":"lecturer@ug.edu.gh","password":"Lecturer12345"}'
+```
+
+If Mongo is missing, `/api/health` returns **503** with an actionable `error` string, and the login page banner shows the same guidance (no more generic “Something went wrong” for DB outages).
 
 Face recognition will not run on Vercel alone; keep the Python service on a VM/container and point `FACE_SERVICE_URL` at it.
 
