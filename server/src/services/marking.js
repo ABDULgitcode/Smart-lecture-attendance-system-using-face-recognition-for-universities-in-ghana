@@ -112,7 +112,9 @@ export async function findOpenSessionByCode(code) {
     sessionCode: normalized,
   });
   if (byStatic) return byStatic;
-  const openSessions = await LectureSession.find({ status: 'open', allowCodeCheckIn: true }).select('_id').limit(1000);
+  const openSessions = await LectureSession.find({ status: 'open', allowCodeCheckIn: true })
+    .select('_id offeringId startedAt lateAfterMinutes allowCodeCheckIn status sessionCode')
+    .limit(1000);
   return openSessions.find((session) => matchesCode(session._id, normalized)) || null;
 }
 

@@ -25,17 +25,22 @@ async function postForm(path, form) {
   }
 }
 
+function imagePart(buffer, filename) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  return new Blob([bytes], { type: 'image/jpeg' });
+}
+
 export async function analyzeImage(buffer, mode) {
   const form = new FormData();
-  form.append('image', new Blob([buffer]), 'face.jpg');
+  form.append('image', imagePart(buffer), 'face.jpg');
   form.append('mode', mode);
   return postForm('/analyze', form);
 }
 
 export async function analyzePair(first, second) {
   const form = new FormData();
-  form.append('image1', new Blob([first]), 'one.jpg');
-  form.append('image2', new Blob([second]), 'two.jpg');
+  form.append('image1', imagePart(first), 'one.jpg');
+  form.append('image2', imagePart(second), 'two.jpg');
   return postForm('/analyze-pair', form);
 }
 

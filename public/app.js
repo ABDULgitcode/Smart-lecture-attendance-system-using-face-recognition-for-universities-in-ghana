@@ -148,8 +148,9 @@ function renderSignedOut() {
   document.querySelector('#main').innerHTML = `
     <section class="auth-card stack">
       <div>
-        <p class="eyebrow">Sign in</p>
-        <h2>Mark the lecture, then get back to teaching.</h2>
+        <p class="eyebrow">Campus pilot</p>
+        <h2>Face recognition for lecture halls.</h2>
+        <p class="muted">Enroll once, open a session, and mark the class with the camera or the rotating code on the projector.</p>
       </div>
       <form id="login-form" class="stack">
         <input name="identifier" autocomplete="username" placeholder="Email, index number, or staff ID" required />
