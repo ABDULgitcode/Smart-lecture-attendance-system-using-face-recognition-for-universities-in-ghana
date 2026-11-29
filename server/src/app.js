@@ -5,7 +5,7 @@ import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import mongoose from 'mongoose';
-import { config } from './config.js';
+import { config, isLocalMongoUri, mongoSetupHint } from './config.js';
 import { ensureDb } from './db.js';
 import { errorHandler } from './middleware/error.js';
 import { faceHealth } from './services/faceClient.js';
@@ -29,13 +29,32 @@ app.get('/api/meta', (req, res) => {
 });
 
 app.get('/api/health', wrap(async (req, res) => {
+  let mongoError;
   try {
     await ensureDb();
-  } catch {
-    // Health still reports mongo:false when the database is down.
+  } catch (error) {
+    mongoError = error.message;
   }
+  const mongo = mongoose.connection.readyState === 1;
   const face = await faceHealth();
-  res.json({ ok: true, mongo: mongoose.connection.readyState === 1, face });
+  const ready = mongo;
+  const body = {
+    ok: ready,
+    mongo,
+    face,
+    config: {
+      mongoUriConfigured: config.mongoUriConfigured,
+      mongoLooksLocal: isLocalMongoUri(),
+      bootstrapEnabled: Boolean(config.bootstrapKey),
+      faceServiceConfigured: !/127\.0\.0\.1|localhost/i.test(config.faceUrl),
+      vercel: config.isVercel,
+    },
+  };
+  if (!mongo) {
+    body.error = mongoSetupHint();
+    if (mongoError) body.mongoError = mongoError;
+  }
+  res.status(ready ? 200 : 503).json(body);
 }));
 
 app.use('/api/auth', authRouter);
